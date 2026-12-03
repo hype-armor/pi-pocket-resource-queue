@@ -447,44 +447,44 @@ export default function setup(pocket) {
       const paused = (reading.waiting ?? []).find(
         (item) => item.conversationId === pocket.conversationId?.(),
       );
-      if (paused) {
-        const reasons = reading.checks
-          .filter((item) => item.enabled && !item.ok)
-          .map((item) => item.reason);
-        const why =
-          reasons.join("; ") ||
-          `staggered recovery (one start every ${reading.limits.resumeSpacingSeconds ?? 15}s)`;
-        return {
-          text: `⏸ PAUSED — ${why}`,
-          short: "⏸ PAUSED: resources",
-          title: `${paused.count} tool call(s) waiting: ${why}. Resource checks every ${reading.limits.pollSeconds}s. Starts are at least ${reading.limits.resumeSpacingSeconds ?? 15}s apart; next slot in about ${reading.resumeDelaySeconds ?? 0}s. Resumes automatically; Stop cancels. Tap to open the resource monitor.`,
-          tone: "warn",
-        };
-      }
-      const io =
-        reading.ioWaitSupported && reading.ioWaitPercent !== null
-          ? ` · I/O ${reading.ioWaitPercent.toFixed(1)}%`
-          : "";
-      const disk = reading.disk ? ` · ${gib(reading.disk.free)} disk free` : "";
+      const issues = (reading.checks ?? []).filter(
+        (check) => check.enabled && !check.ok,
+      );
+      if (!paused && issues.length === 0) return null;
+      const icons = { memory: "🧠", load: "🔥", io: "💽", disk: "💾" };
+      const symbols = issues.map((check) => icons[check.id] ?? "⚠️");
+      if (paused) symbols.unshift("⏸️");
+      if (paused && issues.length === 0) symbols.push("⏱️");
+      const text = symbols.join(" ");
+      const why =
+        issues.map((check) => check.reason).join("; ") ||
+        `staggered recovery (one start every ${reading.limits.resumeSpacingSeconds ?? 15}s)`;
       return {
-        text: `load ${reading.loadPerCpu.toFixed(2)}${io} · ${gib(reading.memory.free)} mem${disk}`,
-        short: `load ${reading.loadPerCpu.toFixed(2)}`,
-        title: `${reading.host}: ${reading.memory.freePercent.toFixed(1)}% memory free; load per CPU ${reading.loadPerCpu.toFixed(2)}${io}${reading.disk ? `; ${reading.disk.freePercent.toFixed(1)}% data disk free` : ""}`,
-        tone: reading.ready ? undefined : "warn",
+        text,
+        short: text,
+        title: paused
+          ? `${paused.count} tool call(s) waiting: ${why}. Starts are at least ${reading.limits.resumeSpacingSeconds ?? 15}s apart; next slot in about ${reading.resumeDelaySeconds ?? 0}s. Resumes automatically; Stop cancels. Tap to open the resource monitor.`
+          : `${why}. Tap to open the resource monitor.`,
+        tone: "warn",
       };
     };
-    const item =
-      typeof pocket.status === "function"
-        ? pocket.status({
-            id: "resources",
-            text: "resources …",
-            page: "monitor",
-          })
-        : null;
+    let item = null;
+    const syncStatus = (reading) => {
+      if (typeof pocket.status !== "function") return;
+      const status = renderStatus(reading);
+      if (!status) {
+        item?.remove();
+        item = null;
+      } else if (item) {
+        item.update(status);
+      } else {
+        item = pocket.status({ id: "resources", page: "monitor", ...status });
+      }
+    };
     let latest;
     const update = (reading) => {
       latest = reading;
-      item?.update(renderStatus(reading));
+      syncStatus(reading);
       const recovering = reading.ready && (reading.waiting ?? []).length > 0;
       const state = !reading.ready
         ? "Paused"
@@ -501,7 +501,10 @@ export default function setup(pocket) {
     };
     pocket
       .api("status")
-      .then(update)
+      .then((reading) => {
+        // A delayed initial response must not replace a newer live event.
+        if (!latest) update(reading);
+      })
       .catch(() => {
         if (!latest)
           rail.update({
@@ -511,7 +514,7 @@ export default function setup(pocket) {
       });
     pocket.on("status", update);
     pocket.onConversation?.(() => {
-      if (latest) item?.update(renderStatus(latest));
+      if (latest) syncStatus(latest);
     });
   }
 }

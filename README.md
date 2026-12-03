@@ -17,7 +17,7 @@ Open **Resource monitor** from the rail. Its dot shows green for ready, red for 
 - Holds tool calls across sessions before execution while an enabled resource check fails. It never interrupts an already running process or model generation.
 - Exempts `resource_queue_start` so Pi can still enqueue work during resource pressure.
 - Rechecks resources before releasing work. Tools that actually encountered resource pressure and queued linked-session starts share a recovery admission limit: starts use a configurable minimum spacing (default 15 seconds), and can overlap. Healthy new or follow-up tool calls bypass this clock and never prolong the recovery queue.
-- Shows chat notices and a persistent status-line indication for held tool calls. Stop cancels a waiting tool call.
+- Shows chat notices and compact, emoji-only session status for problems: 🧠 low memory, 🔥 high CPU load, 💽 high I/O wait, and 💾 low disk space. Healthy and disabled checks stay hidden. ⏸️ marks held calls in the current session; ⏱️ marks their recovery delay. Tap an icon to open the monitor. The tooltip keeps the full reason. Stop cancels a waiting tool call.
 - Starts queued work through Pi Pocket's linked-session API. Queue items use durable tasks and idempotent enqueue receipts.
 - Provides `/resource-queue-status` to inspect this conversation's queue and outcomes, and `/resource-queue-cancel <id>` to cancel an item before its start is claimed. Stop does **not** cancel an already-enqueued background item. These commands require permission to steer the conversation.
 

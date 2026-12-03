@@ -352,6 +352,122 @@ test("rail dot follows ready, paused, and recovery states without a bubble", () 
   assert.equal(rail.badge, null);
 });
 
+test("session status shows only problem emojis and hides healthy checks", async () => {
+  let initial: any;
+  const response = new Promise((resolve) => {
+    initial = resolve;
+  });
+  let event: any;
+  let navigate: any;
+  let conversationId = 1;
+  let active: any;
+  let removed = 0;
+  setupBrowser({
+    style: () => {},
+    toolCall: () => {},
+    page: () => {},
+    menu: () => {},
+    launcher: () => {},
+    rail: () => ({ update: () => {} }),
+    api: () => response,
+    on: (_name: string, handler: any) => {
+      event = handler;
+    },
+    onConversation: (handler: any) => {
+      navigate = handler;
+    },
+    conversationId: () => conversationId,
+    status: (spec: any) => {
+      active = spec;
+      return {
+        update: (patch: any) => {
+          active = { ...active, ...patch };
+        },
+        remove: () => {
+          active = undefined;
+          removed++;
+        },
+      };
+    },
+  });
+  const healthy = {
+    ready: true,
+    waiting: [],
+    checks: [],
+    limits: { resumeSpacingSeconds: 15, pollSeconds: 5 },
+    resumeDelaySeconds: 12,
+  };
+  assert.equal(
+    active,
+    undefined,
+    "No loading placeholder must take footer space",
+  );
+  event(healthy);
+  assert.equal(
+    active,
+    undefined,
+    "Healthy checks and an idle clock must stay hidden",
+  );
+  const icons = { memory: "🧠", load: "🔥", io: "💽", disk: "💾" };
+  for (const [id, icon] of Object.entries(icons)) {
+    event({
+      ...healthy,
+      ready: false,
+      checks: [
+        { id, enabled: true, ok: false, reason: `${id} exceeded its limit` },
+        { id: "other", enabled: true, ok: true },
+        { id: "disabled", enabled: false, ok: false },
+      ],
+    });
+    assert.equal(active.text, icon);
+    assert.equal(active.short, icon);
+    assert.match(active.title, new RegExp(`${id} exceeded`));
+    assert.equal(active.page, "monitor");
+  }
+  initial(healthy);
+  await response;
+  assert.equal(
+    active.text,
+    "💾",
+    "A stale initial response must not clear a newer issue",
+  );
+  event({
+    ...healthy,
+    ready: false,
+    waiting: [{ conversationId: 1, count: 2 }],
+    checks: [
+      { id: "memory", enabled: true, ok: false, reason: "low memory" },
+      { id: "load", enabled: true, ok: false, reason: "high CPU load" },
+    ],
+  });
+  assert.equal(active.text, "⏸️ 🧠 🔥");
+  assert.match(active.title, /2 tool call\(s\) waiting/);
+  event({ ...healthy, waiting: [{ conversationId: 1, count: 1 }] });
+  assert.equal(active.text, "⏸️ ⏱️");
+  assert.match(active.title, /staggered recovery/);
+  conversationId = 2;
+  navigate();
+  assert.equal(
+    active,
+    undefined,
+    "Another session's wait must not appear here",
+  );
+  conversationId = 1;
+  navigate();
+  assert.equal(
+    active.text,
+    "⏸️ ⏱️",
+    "Returning to a waiting session must restore its icons",
+  );
+  event(healthy);
+  assert.equal(
+    active,
+    undefined,
+    "Recovery must remove the entire item, not leave a blank button",
+  );
+  assert.equal(removed, 2);
+});
+
 test("live process sampler returns bounded sorted lists", async () => {
   const sample = createProcessSampler();
   const first = await sample();
